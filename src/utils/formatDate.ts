@@ -1,38 +1,64 @@
-export function formatDate(isoString: string): string {
-  const date = new Date(isoString);
-  const now = new Date();
-  const diff = now.getTime() - date.getTime();
-  
-  const minutes = Math.floor(diff / 60000);
-  const hours = Math.floor(diff / 3600000);
-  const days = Math.floor(diff / 86400000);
-  
-  if (minutes < 1) return 'Ahora';
-  if (minutes < 60) return `Hace ${minutes} min`;
-  if (hours < 24) return `Hace ${hours} h`;
-  if (days < 7) return `Hace ${days} días`;
-  
-  return date.toLocaleDateString('es-ES', { 
-    day: 'numeric', 
-    month: 'short',
-    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
-  });
+// ============================================================
+// FORMAT DATE — Utilidades de formato de fechas
+// ============================================================
+
+/**
+ * Formatea una fecha ISO para mostrar en el chat.
+ * < 1 min → "Ahora"
+ * < 1 hora → "Hace X min"
+ * < 24 horas → "HH:MM"
+ * >= 24 horas → "DD MMM"
+ * >= 1 año → "DD MMM YYYY"
+ */
+export function formatMessageTime(isoString: string): string {
+  const date = new Date(isoString)
+  const now = Date.now()
+  const diff = now - date.getTime()
+
+  if (diff < 60_000) return 'Ahora'
+  if (diff < 3_600_000) return `Hace ${Math.floor(diff / 60_000)} min`
+  if (diff < 86_400_000) {
+    return date.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })
+  }
+  if (diff < 365 * 86_400_000) {
+    return date.toLocaleDateString('es', { day: 'numeric', month: 'short' })
+  }
+  return date.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export function formatTime(isoString: string): string {
-  const date = new Date(isoString);
-  return date.toLocaleTimeString('es-ES', { 
-    hour: '2-digit', 
-    minute: '2-digit' 
-  });
-}
-
-export function formatDateTime(isoString: string): string {
-  const date = new Date(isoString);
-  return date.toLocaleDateString('es-ES', { 
-    day: 'numeric', 
-    month: 'short',
+/**
+ * Formatea fecha completa para tooltips (hover sobre timestamp).
+ */
+export function formatFullDate(isoString: string): string {
+  return new Date(isoString).toLocaleString('es', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
     hour: '2-digit',
-    minute: '2-digit'
-  });
+    minute: '2-digit',
+  })
+}
+
+/**
+ * Agrupa mensajes por fecha para separadores de día en el chat.
+ */
+export function formatDateSeparator(isoString: string): string {
+  const date = new Date(isoString)
+  const now = new Date()
+
+  const isToday =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear()
+
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const isYesterday =
+    date.getDate() === yesterday.getDate() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getFullYear() === yesterday.getFullYear()
+
+  if (isToday) return 'Hoy'
+  if (isYesterday) return 'Ayer'
+  return date.toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })
 }

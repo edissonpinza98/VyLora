@@ -1,135 +1,228 @@
-import { createRouter, createWebHistory } from 'vue-router';
-import type { RouteRecordRaw } from 'vue-router';
-import { useAuthStore } from '../stores/auth';
+﻿// ============================================================
+// ROUTER — Todas las rutas con lazy loading y guards
+// ============================================================
+
+import { createRouter, createWebHistory } from 'vue-router'
+import type { RouteRecordRaw } from 'vue-router'
+import { authGuard } from '@/guards/authGuard'
+import { guestGuard } from '@/guards/guestGuard'
+import { roleGuard } from '@/guards/roleGuard'
+import { useAuthStore } from '@/stores/auth'
+import { supabase, isMockMode } from '@/services/supabase'
+
+// ============================================================
+// RUTAS
+// ============================================================
 
 const routes: RouteRecordRaw[] = [
+  // ---- Welcome / Landing ----
   {
     path: '/',
-    name: 'Splash',
-    component: () => import('../pages/Splash.vue'),
-    meta: { requiresAuth: false }
+    name: 'Welcome',
+    component: () => import('@/pages/Welcome.vue'),
+    meta: { title: 'Bienvenido — Vylora' },
   },
+
+  // ---- Auth (solo para no autenticados) ----
   {
-    path: '/login',
-    name: 'Login',
-    component: () => import('../pages/Login.vue'),
-    meta: { requiresAuth: false, guestOnly: true }
+    path: '/auth',
+    component: () => import('@/layouts/AuthLayout.vue'),
+    beforeEnter: guestGuard,
+    children: [
+      {
+        path: 'login',
+        name: 'Login',
+        component: () => import('@/pages/auth/Login.vue'),
+        meta: { title: 'Iniciar sesión — Vylora' },
+      },
+      {
+        path: 'register',
+        name: 'Register',
+        component: () => import('@/pages/auth/Register.vue'),
+        meta: { title: 'Crear cuenta — Vylora' },
+      },
+      {
+        path: 'recover',
+        name: 'RecoverPassword',
+        component: () => import('@/pages/auth/RecoverPassword.vue'),
+        meta: { title: 'Recuperar contraseña — Vylora' },
+      },
+    ],
   },
-  {
-    path: '/register',
-    name: 'Register',
-    component: () => import('../pages/Register.vue'),
-    meta: { requiresAuth: false, guestOnly: true }
-  },
-  {
-    path: '/onboarding',
-    name: 'Onboarding',
-    component: () => import('../pages/Onboarding.vue'),
-    meta: { requiresAuth: true, onboardingOnly: true }
-  },
+
+  // ---- App principal (requiere auth) ----
   {
     path: '/app',
-    component: () => import('../layouts/MainLayout.vue'),
-    meta: { requiresAuth: true, requiresOnboarded: true },
+    component: () => import('@/layouts/MainLayout.vue'),
+    beforeEnter: authGuard,
     children: [
       {
         path: '',
-        redirect: { name: 'Home' }
+        redirect: { name: 'Home' },
       },
       {
         path: 'home',
         name: 'Home',
-        component: () => import('../pages/Home.vue')
+        component: () => import('@/pages/Home.vue'),
+        meta: { title: 'Inicio — Vylora' },
       },
       {
-        path: 'explore',
-        name: 'Explore',
-        component: () => import('../pages/Explore.vue')
+        path: 'rooms',
+        name: 'Rooms',
+        component: () => import('@/pages/Rooms.vue'),
+        meta: { title: 'Salas — Vylora' },
       },
       {
-        path: 'matches',
-        name: 'Matches',
-        component: () => import('../pages/Matches.vue')
+        path: 'room/:slug',
+        name: 'Room',
+        component: () => import('@/pages/Room.vue'),
+        meta: { title: 'Sala — Vylora' },
+        props: true,
       },
       {
-        path: 'chat/:id',
-        name: 'Chat',
-        component: () => import('../components/chat/ChatWindow.vue')
+        path: 'dm',
+        name: 'DirectMessages',
+        component: () => import('@/pages/DirectMessages.vue'),
+        meta: { title: 'Mensajes — Vylora' },
       },
       {
-        path: 'gamification',
-        name: 'Gamification',
-        component: () => import('../pages/Gamification.vue')
+        path: 'dm/:id',
+        name: 'DirectMessage',
+        component: () => import('@/pages/DirectMessage.vue'),
+        meta: { title: 'Chat — Vylora' },
+        props: true,
+      },
+      {
+        path: 'friends',
+        name: 'Friends',
+        component: () => import('@/pages/Friends.vue'),
+        meta: { title: 'Amigos — Vylora' },
+      },
+      {
+        path: 'notifications',
+        name: 'Notifications',
+        component: () => import('@/pages/Notifications.vue'),
+        meta: { title: 'Notificaciones — Vylora' },
       },
       {
         path: 'profile',
-        name: 'Profile',
-        component: () => import('../pages/Profile.vue')
+        name: 'MyProfile',
+        component: () => import('@/pages/Profile.vue'),
+        meta: { title: 'Mi perfil — Vylora' },
+      },
+      {
+        path: 'user/:username',
+        name: 'UserProfile',
+        component: () => import('@/pages/UserProfile.vue'),
+        meta: { title: 'Perfil — Vylora' },
+        props: true,
       },
       {
         path: 'settings',
         name: 'Settings',
-        component: () => import('../pages/Settings.vue')
+        component: () => import('@/pages/Settings.vue'),
+        meta: { title: 'Configuración — Vylora' },
       },
-      {
-        path: 'premium',
-        name: 'Premium',
-        component: () => import('../pages/Premium.vue')
-      },
-      {
-        path: 'admin',
-        name: 'Admin',
-        component: () => import('../pages/Admin.vue')
-      }
-    ]
+    ],
   },
-  // Catch-all redirect
+
+  // ---- Admin (requiere rol admin) ----
+  {
+    path: '/admin',
+    component: () => import('@/layouts/AdminLayout.vue'),
+    beforeEnter: roleGuard('admin'),
+    children: [
+      {
+        path: '',
+        redirect: { name: 'AdminDashboard' },
+      },
+      {
+        path: 'dashboard',
+        name: 'AdminDashboard',
+        component: () => import('@/pages/admin/Dashboard.vue'),
+        meta: { title: 'Dashboard — Admin' },
+      },
+      {
+        path: 'users',
+        name: 'AdminUsers',
+        component: () => import('@/pages/admin/Users.vue'),
+        meta: { title: 'Usuarios — Admin' },
+      },
+      {
+        path: 'rooms',
+        name: 'AdminRooms',
+        component: () => import('@/pages/admin/Rooms.vue'),
+        meta: { title: 'Salas — Admin' },
+      },
+      {
+        path: 'reports',
+        name: 'AdminReports',
+        component: () => import('@/pages/admin/Reports.vue'),
+        meta: { title: 'Reportes — Admin' },
+      },
+      {
+        path: 'bans',
+        name: 'AdminBans',
+        component: () => import('@/pages/admin/Bans.vue'),
+        meta: { title: 'Baneos — Admin' },
+      },
+      {
+        path: 'logs',
+        name: 'AdminLogs',
+        component: () => import('@/pages/admin/Logs.vue'),
+        meta: { title: 'Logs — Admin' },
+      },
+      {
+        path: 'stats',
+        name: 'AdminStats',
+        component: () => import('@/pages/admin/Stats.vue'),
+        meta: { title: 'Estadísticas — Admin' },
+      },
+    ],
+  },
+
+  // ---- 404 ----
   {
     path: '/:pathMatch(.*)*',
-    redirect: '/'
-  }
-];
+    name: 'NotFound',
+    component: () => import('@/pages/NotFound.vue'),
+    meta: { title: 'Página no encontrada — Vylora' },
+  },
+]
+
+// ============================================================
+// INSTANCIA DEL ROUTER
+// ============================================================
 
 const router = createRouter({
   history: createWebHistory(),
-  routes
-});
+  routes,
+  scrollBehavior(to, _from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.hash) return { el: to.hash, behavior: 'smooth' }
+    return { top: 0, behavior: 'smooth' }
+  },
+})
 
-router.beforeEach(async (to, from, next) => {
-  const authStore = useAuthStore();
-  
-  // Wait for session check if needed
-  if (!authStore.userId && localStorage.getItem('vylora_user_id')) {
-    await authStore.initialize();
-  }
+// ============================================================
+// GLOBAL NAVIGATION GUARD
+// Actualiza el título de la pestaña y last_seen
+// ============================================================
 
-  const isAuthenticated = authStore.isAuthenticated;
-  const isOnboardingCompleted = authStore.isOnboardingCompleted;
+router.afterEach((to) => {
+  // Actualizar <title>
+  const title = to.meta.title as string | undefined
+  document.title = title ?? 'Vylora'
 
-  if (to.meta.requiresAuth && !isAuthenticated) {
-    // Guest tries to access auth route
-    next({ name: 'Login' });
-  } else if (to.meta.guestOnly && isAuthenticated) {
-    // Authenticated user tries to access login/register
-    if (isOnboardingCompleted) {
-      next({ name: 'Home' });
-    } else {
-      next({ name: 'Onboarding' });
+  // Actualizar last_seen en Supabase (no en mock)
+  if (!isMockMode && supabase) {
+    const authStore = useAuthStore()
+    if (authStore.userId) {
+      supabase.rpc('update_last_seen', { p_user_id: authStore.userId }).then(() => {
+        // Fire-and-forget — no bloquea la navegación
+      })
     }
-  } else if (isAuthenticated) {
-    // Authenticated routing checks
-    if (!isOnboardingCompleted && !to.meta.onboardingOnly && to.name !== 'Splash') {
-      // Authenticated but onboarding incomplete: force onboarding
-      next({ name: 'Onboarding' });
-    } else if (isOnboardingCompleted && to.meta.onboardingOnly) {
-      // Completed onboarding tries to access onboarding page again
-      next({ name: 'Home' });
-    } else {
-      next();
-    }
-  } else {
-    next();
   }
-});
+})
 
-export default router;
+export default router

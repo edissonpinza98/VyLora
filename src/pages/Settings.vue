@@ -1,179 +1,165 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
-import { useProfileStore } from '../stores/profile';
-import { useAuthStore } from '../stores/auth';
-import { useGamificationStore } from '../stores/gamification';
-import {
-  BellIcon,
-  EyeSlashIcon,
-  ScaleIcon,
-  TrashIcon,
-  ExclamationCircleIcon
-} from '@heroicons/vue/24/solid';
+import { reactive } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppInput from '@/components/ui/AppInput.vue'
+import type { Theme } from '@/types'
 
-const profileStore = useProfileStore();
-const authStore = useAuthStore();
-const gamificationStore = useGamificationStore();
+const authStore = useAuthStore()
+const uiStore   = useUiStore()
 
-onMounted(async () => {
-  await profileStore.fetchSettings();
-});
+const profile = reactive({
+  displayName: authStore.user?.displayName ?? '',
+  bio:         authStore.user?.bio ?? '',
+  city:        authStore.user?.city ?? '',
+  country:     authStore.user?.country ?? '',
+})
 
-const handleSaveToggle = async (key: string, value: boolean) => {
-  await profileStore.updateSettings({ [key]: value });
-  gamificationStore.triggerToast({
-    id: `set_${key}_${Date.now()}`,
-    type: 'info',
-    title: 'Ajuste guardado',
-    content: 'Tu preferencia ha sido actualizada en la nube.',
-    icon: 'ArrowTrendingUpIcon'
-  });
-};
+const themes: { value: Theme; label: string }[] = [
+  { value: 'dark',   label: '🌙 Oscuro'   },
+  { value: 'light',  label: '☀️ Claro'    },
+  { value: 'system', label: '💻 Sistema'  },
+]
 
-const handleSaveSlider = async () => {
-  await profileStore.updateSettings({
-    max_distance_km: profileStore.settings.max_distance_km,
-    age_range_min: profileStore.settings.age_range_min,
-    age_range_max: profileStore.settings.age_range_max
-  });
-};
-
-const handleSuspendAccount = () => {
-  gamificationStore.triggerToast({
-    id: `suspend_${Date.now()}`,
-    type: 'info',
-    title: 'Cuenta Suspendida',
-    content: 'Cuenta suspendida con éxito. Esperamos verte pronto.',
-    icon: 'ExclamationCircleIcon'
-  });
-};
+async function logout() {
+  await authStore.logout()
+}
 </script>
 
 <template>
-  <div class="space-y-6 max-w-lg mx-auto">
-    <!-- Header -->
-    <div>
-      <h2 class="text-3xl font-extrabold text-white tracking-tight">Ajustes</h2>
-      <p class="text-xs text-brand-gray mt-1">Configura tu filtros de búsqueda y privacidad.</p>
-    </div>
+  <div class="settings-page">
+    <h1 class="settings-page__title">Configuración</h1>
 
-    <!-- Privacy section (Toggles) -->
-    <div class="space-y-3 text-left">
-      <span class="text-[10px] font-bold text-brand-gray/60 uppercase tracking-widest pl-1 block">Filtros de Búsqueda</span>
-      <div class="glass-panel border border-white/5 rounded-[26px] p-5 space-y-4">
-        <!-- Search Distance Slider -->
-        <div class="space-y-2">
-          <div class="flex justify-between items-baseline select-none">
-            <label class="text-xs font-bold text-white">Distancia máxima de búsqueda</label>
-            <span class="text-xs text-accent font-semibold">{{ profileStore.settings.max_distance_km }} KM</span>
-          </div>
-          <input
-            type="range"
-            min="2"
-            max="150"
-            v-model.number="profileStore.settings.max_distance_km"
-            @change="handleSaveSlider"
-            class="w-full accent-primary bg-white/10 rounded-full h-1 cursor-pointer"
+    <!-- Perfil -->
+    <section class="settings-page__section" aria-labelledby="section-profile">
+      <h2 id="section-profile" class="settings-page__section-title">Perfil</h2>
+      <div class="settings-page__card">
+        <div class="settings-page__form">
+          <AppInput
+            v-model="profile.displayName"
+            label="Nombre visible"
+            placeholder="Tu nombre"
+            :maxlength="50"
           />
-        </div>
-
-        <!-- Age limits Slider -->
-        <div class="space-y-2">
-          <div class="flex justify-between items-baseline select-none">
-            <label class="text-xs font-bold text-white">Rango de edad preferido</label>
-            <span class="text-xs text-accent font-semibold">
-              {{ profileStore.settings.age_range_min }} - {{ profileStore.settings.age_range_max }} años
-            </span>
+          <AppInput
+            v-model="profile.bio"
+            label="Biografía"
+            placeholder="Cuéntanos algo sobre ti..."
+            :maxlength="300"
+          />
+          <div class="settings-page__row">
+            <AppInput v-model="profile.city"    label="Ciudad"  placeholder="Bogotá" />
+            <AppInput v-model="profile.country" label="País"    placeholder="Colombia" />
           </div>
-          <div class="flex gap-4">
-            <div class="flex-1 space-y-1">
-              <span class="text-[8px] text-brand-gray uppercase">Mínima</span>
-              <input
-                type="range"
-                min="18"
-                max="60"
-                v-model.number="profileStore.settings.age_range_min"
-                @change="handleSaveSlider"
-                class="w-full accent-primary bg-white/10 rounded-full h-1 cursor-pointer"
-              />
-            </div>
-            <div class="flex-1 space-y-1">
-              <span class="text-[8px] text-brand-gray uppercase">Máxima</span>
-              <input
-                type="range"
-                min="25"
-                max="99"
-                v-model.number="profileStore.settings.age_range_max"
-                @change="handleSaveSlider"
-                class="w-full accent-primary bg-white/10 rounded-full h-1 cursor-pointer"
-              />
-            </div>
-          </div>
+          <AppButton variant="primary" size="sm">Guardar cambios</AppButton>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- Toggles switches -->
-    <div class="space-y-3 text-left">
-      <span class="text-[10px] font-bold text-brand-gray/60 uppercase tracking-widest pl-1 block">Notificaciones y Privacidad</span>
-      <div class="glass-panel border border-white/5 rounded-[26px] p-5 space-y-4 divide-y divide-white/5 select-none">
-        
-        <!-- Incognito Mode Toggle -->
-        <div class="flex items-center justify-between pt-0">
-          <div class="flex gap-3 items-start max-w-[70%]">
-            <EyeSlashIcon class="w-5 h-5 text-primary mt-0.5 shrink-0" />
-            <div>
-              <h5 class="text-xs font-bold text-white leading-tight">Modo Incógnito</h5>
-              <p class="text-[10px] text-brand-gray mt-0.5 leading-normal">Solo aparecerás a las personas a las que hayas dado Like primero.</p>
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            v-model="profileStore.settings.incognito_mode"
-            @change="handleSaveToggle('incognito_mode', profileStore.settings.incognito_mode)"
-            class="w-9 h-5 bg-white/10 checked:bg-primary border border-white/10 rounded-full cursor-pointer transition appearance-none checked:after:translate-x-4 after:content-[''] after:block after:w-4 after:h-4 after:bg-white after:rounded-full after:mt-[2px] after:ml-[2px] after:transition"
-          />
-        </div>
-
-        <!-- Push Notifications Toggle -->
-        <div class="flex items-center justify-between pt-4">
-          <div class="flex gap-3 items-start max-w-[70%]">
-            <BellIcon class="w-5 h-5 text-accent mt-0.5 shrink-0" />
-            <div>
-              <h5 class="text-xs font-bold text-white leading-tight">Notificaciones In-App</h5>
-              <p class="text-[10px] text-brand-gray mt-0.5 leading-normal">Alertas flotantes para nuevos matches, mensajes y logros.</p>
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            v-model="profileStore.settings.push_notifications"
-            @change="handleSaveToggle('push_notifications', profileStore.settings.push_notifications)"
-            class="w-9 h-5 bg-white/10 checked:bg-primary border border-white/10 rounded-full cursor-pointer transition appearance-none checked:after:translate-x-4 after:content-[''] after:block after:w-4 after:h-4 after:bg-white after:rounded-full after:mt-[2px] after:ml-[2px] after:transition"
-          />
-        </div>
-      </div>
-    </div>
-
-    <!-- Danger Actions -->
-    <div class="space-y-3 text-left select-none">
-      <span class="text-[10px] font-bold text-brand-gray/60 uppercase tracking-widest pl-1 block">Zona de Peligro</span>
-      <div class="glass-panel border border-red-500/10 rounded-[26px] p-5 space-y-4">
-        <div class="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
-          <div class="flex gap-3 items-start max-w-[80%]">
-            <ExclamationCircleIcon class="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-            <div>
-              <h5 class="text-xs font-bold text-white">Desactivar cuenta temporalmente</h5>
-              <p class="text-[10px] text-brand-gray mt-0.5 leading-normal">Tu perfil se ocultará de la pila de descubrimiento hasta que vuelvas a iniciar sesión.</p>
-            </div>
-          </div>
-          <button
-            @click="handleSuspendAccount"
-            class="bg-white/5 border border-white/5 text-[10px] font-bold text-red-400 px-4 py-2.5 rounded-xl hover:bg-red-500/10 transition active:scale-95 text-center shrink-0"
+    <!-- Apariencia -->
+    <section class="settings-page__section" aria-labelledby="section-appearance">
+      <h2 id="section-appearance" class="settings-page__section-title">Apariencia</h2>
+      <div class="settings-page__card">
+        <p class="settings-page__label">Tema</p>
+        <div class="settings-page__themes" role="radiogroup" aria-label="Seleccionar tema">
+          <label
+            v-for="t in themes"
+            :key="t.value"
+            class="settings-page__theme-option"
+            :class="{ 'is-active': uiStore.theme === t.value }"
           >
-            Suspender Cuenta
-          </button>
+            <input
+              type="radio"
+              name="theme"
+              :value="t.value"
+              :checked="uiStore.theme === t.value"
+              class="sr-only"
+              @change="uiStore.setTheme(t.value)"
+            />
+            {{ t.label }}
+          </label>
         </div>
       </div>
-    </div>
+    </section>
+
+    <!-- Cuenta -->
+    <section class="settings-page__section" aria-labelledby="section-account">
+      <h2 id="section-account" class="settings-page__section-title">Cuenta</h2>
+      <div class="settings-page__card">
+        <div class="settings-page__account-row">
+          <div>
+            <p class="settings-page__label">Email</p>
+            <p class="settings-page__value">{{ authStore.session?.email ?? '—' }}</p>
+          </div>
+        </div>
+        <hr class="divider" />
+        <div class="settings-page__account-row">
+          <div>
+            <p class="settings-page__label">Cerrar sesión</p>
+            <p class="settings-page__hint">Se cerrará la sesión en este dispositivo.</p>
+          </div>
+          <AppButton variant="danger" size="sm" @click="logout">Cerrar sesión</AppButton>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.settings-page        { padding: 1.75rem; max-width: 680px; margin: 0 auto; }
+.settings-page__title { font-size: 1.5rem; font-weight: 700; color: var(--cs-text); margin-bottom: 2rem; }
+
+.settings-page__section       { margin-bottom: 2rem; }
+.settings-page__section-title { font-size: 1rem; font-weight: 600; color: var(--cs-text); margin-bottom: 0.875rem; }
+
+.settings-page__card {
+  background: var(--cs-surface);
+  border: 1px solid var(--cs-border);
+  border-radius: 0.875rem;
+  padding: 1.25rem;
+}
+
+.settings-page__form  { display: flex; flex-direction: column; gap: 1rem; }
+
+.settings-page__row   { display: grid; grid-template-columns: 1fr 1fr; gap: 0.875rem; }
+
+.settings-page__label { font-size: 0.875rem; font-weight: 500; color: var(--cs-text-secondary); margin-bottom: 0.5rem; }
+.settings-page__hint  { font-size: 0.8125rem; color: var(--cs-text-muted); margin-top: 0.25rem; }
+.settings-page__value { font-size: 0.9375rem; color: var(--cs-text); }
+
+.settings-page__themes {
+  display: flex;
+  gap: 0.625rem;
+  flex-wrap: wrap;
+}
+
+.settings-page__theme-option {
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  border: 1.5px solid var(--cs-border);
+  background: var(--cs-surface-2);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--cs-text-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.settings-page__theme-option.is-active {
+  border-color: var(--cs-primary);
+  color: var(--cs-primary);
+  background: var(--cs-primary-subtle);
+}
+
+.settings-page__account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  flex-wrap: wrap;
+}
+
+.settings-page__account-row + .divider { margin: 0.875rem 0; }
+</style>

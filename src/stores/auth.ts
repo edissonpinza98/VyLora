@@ -1,225 +1,362 @@
-import { defineStore } from 'pinia';
-import { supabase, isMockMode } from '../services/supabase';
-import type { Profile } from '../types';
+// ============================================================
+// AUTH STORE — Sesión, perfil y onboarding
+// ============================================================
 
-export const useAuthStore = defineStore('auth', {
-  state: () => ({
-    userId: localStorage.getItem('vylora_user_id') || '',
-    userEmail: localStorage.getItem('vylora_user_email') || '',
-    profile: null as Profile | null,
-    loading: false,
-    error: null as string | null,
-    isOnboardingCompleted: localStorage.getItem('vylora_onboarding_completed') === 'true',
-  }),
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import { supabase, isMockMode } from '@/services/supabase'
+import { APP_CONFIG } from '@/config'
+import { ROLES } from '@/constants'
+import { sanitizeText } from '@/utils/sanitize'
+import type { AuthSession, User, UserRole } from '@/types'
 
-  getters: {
-    isAuthenticated: (state) => !!state.userId,
-  },
+// ---- Mock data ----
+const MOCK_USER: User = {
+  id: 'mock_user_001',
+  username: 'demo_user',
+  displayName: 'Demo User',
+  avatarUrl: null,
+  bio: 'Usuario de prueba en modo desarrollo.',
+  city: 'Bogotá',
+  country: 'Colombia',
+  role: 'user',
+  isBanned: false,
+  isVerified: false,
+  createdAt: new Date().toISOString(),
+  lastSeenAt: new Date().toISOString(),
+}
 
-  actions: {
-    async initialize() {
-      this.loading = true;
-      try {
-        if (isMockMode) {
-          if (this.userId) {
-            // Load mock profile
-            const savedProfile = localStorage.getItem(`vylora_profile_${this.userId}`);
-            if (savedProfile) {
-              this.profile = JSON.parse(savedProfile);
-            } else {
-              // Create default mock profile
-              this.profile = {
-                id: this.userId,
-                display_name: 'Edisson',
-                age: 25,
-                gender: 'male',
-                preference: 'everyone',
-                bio: 'Me encanta la tecnología, viajar y la música indie. Buscando conectar de verdad.',
-                city: 'Bogotá',
-                interests: ['Tecnología', 'Viajes', 'Música', 'Café', 'Cine'],
-                languages: ['Español', 'Inglés'],
-                studies: 'Ingeniería de Sistemas',
-                job: 'Software Engineer',
-                has_pets: true,
-                smoker: false,
-                drinker: false,
-                wants_kids: false,
-                level: 1,
-                xp: 120,
-                points: 150,
-                verification_status: 'verified',
-                is_admin: true,
-                photos: [
-                  { id: '1', profile_id: this.userId, url: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=600', sort_order: 0 }
-                ]
-              };
-              localStorage.setItem(`vylora_profile_${this.userId}`, JSON.stringify(this.profile));
-            }
+export const useAuthStore = defineStore('auth', () => {
+  // ---- Estado ----
+  const session = ref<AuthSession | null>(null)
+  const user = ref<User | null>(null)
+  const loading = ref(false)
+  const error = ref<string | null>(null)
+  const initialized = ref(false)
+
+  // ---- Computed ----
+  const isAuthenticated = computed(() => !!session.value)
+  const isGuest = computed(() => !session.value)
+  const userId = computed(() => session.value?.userId ?? null)
+  const userRole = computed<UserRole>(() => session.value?.role ?? 'guest')
+  const isAdmin = computed(() => userRole.value === ROLES.ADMIN)
+  const isModerator = computed(
+    () => userRole.value === ROLES.MODERATOR || userRole.value === ROLES.ADMIN,
+  )
+  const needsOnboarding = computed(
+    () => isAuthenticated.value && user.value?.displayName === user.value?.username,
+  )
+
+  // ---- Helpers ----
+  function setError(msg: string | null): void {
+    error.value = msg
+  }
+
+  function clearError(): void {
+    error.value = null
+  }
+
+  function persistSession(s: AuthSession): void {
+    session.value = s
+    localStorage.setItem(APP_CONFIG.SESSION_STORAGE_KEY, JSON.stringify(s))
+  }
+
+  function clearSession(): void {
+    session.value = null
+    user.value = null
+    localStorage.removeItem(APP_CONFIG.SESSION_STORAGE_KEY)
+  }
+
+  // ---- Acciones ----
+
+  /**
+   * Inicializa la sesión al arrancar la app.
+   * Lee del localStorage en mock mode o del token de Supabase en producción.
+   */
+  async function initialize(): Promise<void> {
+    if (initialized.value) return
+    loading.value = true
+    clearError()
+
+    try {
+      if (isMockMode) {
+        const stored = localStorage.getItem(APP_CONFIG.SESSION_STORAGE_KEY)
+        if (stored) {
+          const parsed = JSON.parse(stored) as AuthSession
+          session.value = parsed
+          user.value = JSON.parse(
+            localStorage.getItem(`cs_user_${parsed.userId}`) ?? 'null',
+          ) as User | null
+          if (!user.value) {
+            user.value = { ...MOCK_USER, id: parsed.userId }
           }
-        } else {
-          // Supabase session lookup
-          const { data: { session }, error } = await supabase.auth.getSession();
-          if (error) throw error;
-          
-          if (session?.user) {
-            this.userId = session.user.id;
-            this.userEmail = session.user.email || '';
-            localStorage.setItem('vylora_user_id', this.userId);
-            localStorage.setItem('vylora_user_email', this.userEmail);
-            
-            // Fetch profile
-            const { data: profileData, error: profileErr } = await supabase
-              .from('profiles')
-              .select('*, photos(*)')
-              .eq('id', this.userId)
-              .single();
-              
-            if (!profileErr && profileData) {
-              this.profile = profileData;
-            }
-          }
         }
-      } catch (err: any) {
-        this.error = err.message || 'Error al inicializar sesión';
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    async signInWithOtp(email: string) {
-      this.loading = true;
-      this.error = null;
-      try {
-        if (isMockMode) {
-          // Just simulate sending OTP
-          console.log(`Mock OTP sent to: ${email}`);
-          this.userEmail = email;
-          localStorage.setItem('vylora_user_email', email);
-          return true;
-        } else {
-          const { error } = await supabase.auth.signInWithOtp({ email });
-          if (error) throw error;
-          this.userEmail = email;
-          localStorage.setItem('vylora_user_email', email);
-          return true;
-        }
-      } catch (err: any) {
-        this.error = err.message || 'Error al enviar código de acceso';
-        return false;
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    async verifyOtp(token: string) {
-      this.loading = true;
-      this.error = null;
-      try {
-        if (isMockMode) {
-          // Mock verification (accepts any code, default is 123456)
-          const mockId = 'usr_' + Math.random().toString(36).substring(2, 11);
-          this.userId = mockId;
-          localStorage.setItem('vylora_user_id', mockId);
-          await this.initialize();
-          return true;
-        } else {
-          const { data, error } = await supabase.auth.verifyOtp({
-            email: this.userEmail,
-            token,
-            type: 'email'
-          });
-          if (error) throw error;
-          if (data.session?.user) {
-            this.userId = data.session.user.id;
-            localStorage.setItem('vylora_user_id', this.userId);
-            await this.initialize();
-            return true;
-          }
-          return false;
-        }
-      } catch (err: any) {
-        this.error = err.message || 'Código de verificación incorrecto';
-        return false;
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    async signInWithOAuth(provider: 'google' | 'facebook' | 'apple') {
-      this.loading = true;
-      this.error = null;
-      try {
-        if (isMockMode) {
-          // Simulate instant login
-          const mockId = 'usr_oauth_' + Math.random().toString(36).substring(2, 11);
-          this.userId = mockId;
-          this.userEmail = `${provider}-user@vylora.com`;
-          localStorage.setItem('vylora_user_id', mockId);
-          localStorage.setItem('vylora_user_email', this.userEmail);
-          await this.initialize();
-          return true;
-        } else {
-          const { error } = await supabase.auth.signInWithOAuth({ provider });
-          if (error) throw error;
-          return true;
-        }
-      } catch (err: any) {
-        this.error = err.message || `Error al iniciar sesión con ${provider}`;
-        return false;
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    async signOut() {
-      this.loading = true;
-      try {
-        if (!isMockMode) {
-          await supabase.auth.signOut();
-        }
-        this.userId = '';
-        this.userEmail = '';
-        this.profile = null;
-        this.isOnboardingCompleted = false;
-        localStorage.removeItem('vylora_user_id');
-        localStorage.removeItem('vylora_user_email');
-        localStorage.removeItem('vylora_onboarding_completed');
-      } catch (err: any) {
-        this.error = err.message;
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    completeOnboarding(profileData: Partial<Profile>) {
-      if (this.profile) {
-        this.profile = { ...this.profile, ...profileData };
       } else {
-        this.profile = {
-          id: this.userId,
-          display_name: profileData.display_name || 'Nuevo Usuario',
-          age: profileData.age || 18,
-          gender: profileData.gender || 'other',
-          preference: profileData.preference || 'everyone',
-          bio: profileData.bio || '',
-          city: profileData.city || '',
-          interests: profileData.interests || [],
-          languages: profileData.languages || [],
-          has_pets: profileData.has_pets || false,
-          smoker: profileData.smoker || false,
-          drinker: profileData.drinker || false,
-          wants_kids: profileData.wants_kids || false,
-          level: 1,
-          xp: 0,
-          points: 100,
-          verification_status: 'unverified',
-          is_admin: false,
-          photos: profileData.photos || []
-        };
+        const { data, error: err } = await supabase!.auth.getSession()
+        if (err) throw err
+
+        if (data.session) {
+          await _loadSessionFromSupabase(
+            data.session.user.id,
+            data.session.user.email ?? '',
+            data.session.access_token,
+            data.session.expires_at ?? 0,
+          )
+        }
       }
-      this.isOnboardingCompleted = true;
-      localStorage.setItem('vylora_onboarding_completed', 'true');
-      localStorage.setItem(`vylora_profile_${this.userId}`, JSON.stringify(this.profile));
+    } catch (err) {
+      setError('No se pudo restaurar la sesión.')
+      console.error('[auth] initialize error:', err)
+    } finally {
+      loading.value = false
+      initialized.value = true
     }
   }
-});
+
+  /**
+   * Inicio de sesión con email y contraseña.
+   */
+  async function login(email: string, password: string): Promise<boolean> {
+    loading.value = true
+    clearError()
+
+    try {
+      if (isMockMode) {
+        // Mock: acepta cualquier combinación válida
+        const mockId = `mock_${btoa(email).slice(0, 8)}`
+        const mockSession: AuthSession = {
+          userId: mockId,
+          email: sanitizeText(email),
+          role: email.includes('admin') ? 'admin' : 'user',
+          accessToken: 'mock_token',
+          expiresAt: Date.now() + 86_400_000,
+        }
+        persistSession(mockSession)
+        user.value = {
+          ...MOCK_USER,
+          id: mockId,
+          displayName: email.split('@')[0],
+          role: mockSession.role,
+        }
+        localStorage.setItem(`cs_user_${mockId}`, JSON.stringify(user.value))
+        return true
+      }
+
+      const { data, error: err } = await supabase!.auth.signInWithPassword({ email, password })
+      if (err) throw err
+      if (!data.session) throw new Error('No se recibió sesión.')
+
+      await _loadSessionFromSupabase(
+        data.session.user.id,
+        data.session.user.email ?? '',
+        data.session.access_token,
+        data.session.expires_at ?? 0,
+      )
+      return true
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error al iniciar sesión.'
+      setError(_mapAuthError(msg))
+      return false
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * Registro de nuevo usuario.
+   */
+  async function register(
+    email: string,
+    password: string,
+    username: string,
+    displayName: string,
+  ): Promise<boolean> {
+    loading.value = true
+    clearError()
+
+    try {
+      if (isMockMode) {
+        const mockId = `mock_${btoa(email).slice(0, 8)}`
+        const mockSession: AuthSession = {
+          userId: mockId,
+          email: sanitizeText(email),
+          role: 'user',
+          accessToken: 'mock_token',
+          expiresAt: Date.now() + 86_400_000,
+        }
+        persistSession(mockSession)
+        user.value = {
+          ...MOCK_USER,
+          id: mockId,
+          username: sanitizeText(username),
+          displayName: sanitizeText(displayName),
+        }
+        localStorage.setItem(`cs_user_${mockId}`, JSON.stringify(user.value))
+        return true
+      }
+
+      const { data, error: err } = await supabase!.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { display_name: sanitizeText(displayName), username: sanitizeText(username) },
+        },
+      })
+      if (err) throw err
+      if (!data.session) {
+        // Supabase requiere confirmación de email
+        return true
+      }
+
+      await _loadSessionFromSupabase(
+        data.session.user.id,
+        data.session.user.email ?? '',
+        data.session.access_token,
+        data.session.expires_at ?? 0,
+      )
+      return true
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error al registrarse.'
+      setError(_mapAuthError(msg))
+      return false
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * Envía email de recuperación de contraseña.
+   */
+  async function recoverPassword(email: string): Promise<boolean> {
+    loading.value = true
+    clearError()
+
+    try {
+      if (isMockMode) {
+        console.log(`[mock] Recovery email sent to: ${email}`)
+        return true
+      }
+
+      const { error: err } = await supabase!.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/auth/reset-password`,
+      })
+      if (err) throw err
+      return true
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error al enviar email de recuperación.'
+      setError(msg)
+      return false
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * Cierre de sesión.
+   */
+  async function logout(): Promise<void> {
+    loading.value = true
+    try {
+      if (!isMockMode && supabase) {
+        await supabase.auth.signOut()
+      }
+    } finally {
+      clearSession()
+      loading.value = false
+    }
+  }
+
+  /**
+   * Continúa como invitado (sin cuenta).
+   */
+  function continueAsGuest(): void {
+    clearSession()
+  }
+
+  /**
+   * Actualiza datos del usuario en el store (sin llamada a BD).
+   * La llamada a BD la hace el ProfileStore.
+   */
+  function updateUserLocally(updates: Partial<User>): void {
+    if (user.value) {
+      user.value = { ...user.value, ...updates }
+      if (isMockMode && user.value.id) {
+        localStorage.setItem(`cs_user_${user.value.id}`, JSON.stringify(user.value))
+      }
+    }
+  }
+
+  // ---- Helpers privados ----
+
+  async function _loadSessionFromSupabase(
+    userId: string,
+    email: string,
+    accessToken: string,
+    expiresAt: number,
+  ): Promise<void> {
+    // Obtener perfil del usuario
+    const { data: profile, error: profileErr } = await supabase!
+      .from('users')
+      .select('*')
+      .eq('id', userId)
+      .single()
+
+    if (profileErr) throw profileErr
+
+    const role: UserRole = profile.role as UserRole
+
+    persistSession({ userId, email, role, accessToken, expiresAt })
+    user.value = _mapDbUserToUser(profile)
+  }
+
+  function _mapDbUserToUser(row: Record<string, unknown>): User {
+    return {
+      id: row.id as string,
+      username: row.username as string,
+      displayName: row.display_name as string,
+      avatarUrl: (row.avatar_url as string | null) ?? null,
+      bio: (row.bio as string | null) ?? null,
+      city: (row.city as string | null) ?? null,
+      country: (row.country as string | null) ?? null,
+      role: row.role as UserRole,
+      isBanned: row.is_banned as boolean,
+      isVerified: row.is_verified as boolean,
+      createdAt: row.created_at as string,
+      lastSeenAt: (row.last_seen_at as string | null) ?? null,
+    }
+  }
+
+  function _mapAuthError(msg: string): string {
+    if (msg.includes('Invalid login credentials')) return 'Email o contraseña incorrectos.'
+    if (msg.includes('Email not confirmed')) return 'Confirma tu email antes de iniciar sesión.'
+    if (msg.includes('User already registered')) return 'Este email ya está registrado.'
+    if (msg.includes('Password should be at least')) return 'La contraseña es demasiado corta.'
+    return msg
+  }
+
+  return {
+    // State
+    session,
+    user,
+    loading,
+    error,
+    initialized,
+    // Computed
+    isAuthenticated,
+    isGuest,
+    userId,
+    userRole,
+    isAdmin,
+    isModerator,
+    needsOnboarding,
+    // Actions
+    initialize,
+    login,
+    register,
+    recoverPassword,
+    logout,
+    continueAsGuest,
+    updateUserLocally,
+    clearError,
+  }
+})
